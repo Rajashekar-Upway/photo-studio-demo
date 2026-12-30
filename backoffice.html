@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photos Upload (mock Backoffice)</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 32px 32px 56px; }
+  .wrap header.bo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+  .bikeid { display: flex; gap: 10px; margin-bottom: 28px; max-width: 460px; }
+  .bikeid .input:disabled { background: var(--surface); }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .zone { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; min-height: 130px; padding: 12px; border: 1px dashed var(--line-2); border-radius: var(--r); }
+  .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 28px; }
+  .cols h3 { margin-bottom: 10px; }
+  .cols .zone { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+  figure { margin: 0; display: grid; gap: 5px; animation: pop .3s ease both; }
+  figure img { width: 100%; aspect-ratio: 3 / 2; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: var(--r-s); }
+  figcaption { font-size: 12px; font-weight: 600; }
+  .zonenote { margin-top: 10px; }
+  @media (max-width: 800px) { .wrap { padding: 20px 16px 40px; } .cols { grid-template-columns: 1fr; } }
+</style></head><body><div class="wrap">
+<header class="bo"><h1>Photos Upload</h1><span class="badge warn">Mock, not the real Backoffice</span></header>
+<div class="bikeid"><input class="input" placeholder="Bike id" aria-label="Bike id" disabled title="Typed by the Backoffice user. The studio does not handle bike IDs."><button class="btn" disabled>Upload</button></div>
+<div class="head"><h2>New photos</h2><button class="btn primary" id="sort" disabled>Auto-sort</button></div>
+<div class="zone" id="new"></div>
+<p class="note zonenote" id="newnote" role="status">Waiting for photos in the watched folder.</p>
+<div class="cols">
+  <section><h3>Studio (6)</h3><div class="zone" id="studio"></div></section>
+  <section><h3>Dash</h3><div class="zone" id="dash"></div></section>
+  <section><h3>Details</h3><div class="zone" id="details"></div></section>
+</div></div>
+<script>
+const $ = s => document.querySelector(s); let cur = null, seen = null;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const web = window.parent !== window && window.parent.StaticDemo;      // the public web demo has no server
+const get = async u => (web ? web.api(u) : (await fetch(u)).json());
+const fig = (id, f) => `<figure><img src="${web ? web.asset(`/bomedia/${id}/${f.file}`) : `/bomedia/${id}/${esc(f.file)}`}" alt=""><figcaption>${esc(f.label)}</figcaption></figure>`;
+function clear() { cur = null; seen = null; ["new", "studio", "dash", "details"].forEach(k => ($("#" + k).innerHTML = "")); $("#sort").disabled = true; $("#newnote").textContent = "Waiting for photos in the watched folder."; }
+function pull(d) {
+  cur = d; seen = d.id; ["studio", "dash", "details"].forEach(k => ($("#" + k).innerHTML = ""));
+  $("#new").innerHTML = d.files.map(f => fig(d.id, f)).join("");
+  $("#newnote").textContent = `${d.files.length} photos pulled from the watched folder (confirmation ${d.confirmation}). Press Auto-sort.`;
+  $("#sort").disabled = false;
+}
+async function tick() {
+  try {
+    const l = await get("/api/bo/bikes");
+    if (l.length && l[0].id !== seen) pull(await get("/api/bo/bike/" + l[0].id));
+    else if (!l.length && seen) clear();
+  } catch (e) { /* the studio is restarting */ }
+}
+$("#sort").onclick = () => {
+  if (!cur) return;
+  for (const k of ["studio", "dash", "details"]) $("#" + k).innerHTML = cur.files.filter(f => f.section === k).map(f => fig(cur.id, f)).join("");
+  $("#new").innerHTML = ""; $("#sort").disabled = true;
+  $("#newnote").textContent = "Sorted by slot name.";
+};
+tick(); setInterval(tick, 1500);
+</script></body></html>
