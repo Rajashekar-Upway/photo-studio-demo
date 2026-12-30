@@ -10,28 +10,32 @@
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <linearGradient id="folder-mac" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#84d0f6"/><stop offset="1" stop-color="#4ca9e3"/></linearGradient>
+  <linearGradient id="folder-win" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe59b"/><stop offset="1" stop-color="#fdc537"/></linearGradient>
+</defs></svg>
+<header class="appbar">
+  <a class="brand" href="#/"><img src="upway-logo.png" alt="Upway"><span>Photo Studio</span></a>
+  <nav id="nav" aria-label="Main"></nav>
+  <p class="nowline" id="now" role="status" aria-live="polite"></p>
+  <span class="site" id="site">Hannover Upcenter</span>
+  <div id="mode"></div>
+  <div id="top-right" class="top-right"></div>
+  <button class="iconbtn" id="theme" type="button" aria-label="Switch between light and dark mode"></button>
+</header>
 <div class="app">
-  <aside class="side" id="side">
-    <a class="brand" href="#/"><img src="upway-logo.png" alt="Upway"><span>Photo Studio</span></a>
-    <div id="mode"></div>
-    <nav id="nav" aria-label="Main"></nav>
+  <aside class="side" id="side" aria-label="Library">
+    <div id="library"></div>
     <div class="side-foot">
       <div id="capture"></div>
       <a class="camchip" id="camchip" href="#/camera"></a>
     </div>
   </aside>
-  <div class="col">
-    <header class="top">
-      <a class="brand mob" href="#/"><img src="upway-logo.png" alt="Upway"></a>
-      <p class="nowline" id="now" role="status" aria-live="polite"></p>
-      <span class="site" id="site">Hannover Upcenter</span>
-      <div id="top-right" class="top-right"></div>
-    </header>
-    <main id="main" tabindex="-1"></main>
-  </div>
+  <main id="main" tabindex="-1"></main>
 </div>
 <nav class="tabbar" id="tabbar" aria-label="Main"></nav>
 <div id="player" hidden></div>
@@ -39,6 +43,7 @@
 <div id="modal" class="modal-root" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="cover-file" accept="image/jpeg,image/png,image/webp" hidden>
+<script src="photos.js"></script>
 <script src="static_demo.js"></script>
 <script src="app.js"></script>
 <script src="demo.js"></script>

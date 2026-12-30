@@ -1,4 +1,3 @@
 # Photo studio: web demo
 
-A click-through demo of the photo studio screens. **The bikes are drawings and every step is simulated** in your
-browser: no camera, no AI model, no Backoffice, and nothing is uploaded. Press **Play** at the bottom of the page.
+A click-through demo of the photo studio screens. **The bikes are real test photos, and the white backgrounds are real output of a local background-removal model** (isnet-general-use, computed beforehand). The warnings are what the app's own checks reported when they were run beforehand on deliberately faulty versions of these photos; only the findings caused by the fault are shown. Each folder is named by its Bike ID. ID tags and keys in the pictures are blurred. Cameras and Backoffice are simulated in your browser, and nothing is uploaded. Press **Play** at the bottom of the page.

@@ -3,6 +3,7 @@
 <title>Photos Upload (mock Backoffice)</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 <style>
   .wrap { max-width: 1240px; margin: 0 auto; padding: 32px 32px 56px; }
   .wrap header.bo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
@@ -20,7 +21,7 @@
   @media (max-width: 800px) { .wrap { padding: 20px 16px 40px; } .cols { grid-template-columns: 1fr; } }
 </style></head><body><div class="wrap">
 <header class="bo"><h1>Photos Upload</h1><span class="badge warn">Mock, not the real Backoffice</span></header>
-<div class="bikeid"><input class="input" placeholder="Bike id" aria-label="Bike id" disabled title="Typed by the Backoffice user. The studio does not handle bike IDs."><button class="btn" disabled>Upload</button></div>
+<div class="bikeid"><input class="input" placeholder="Bike id" aria-label="Bike id" id="bikeid" disabled title="Taken from the folder name the studio wrote"><button class="btn" disabled>Upload</button></div>
 <div class="head"><h2>New photos</h2><button class="btn primary" id="sort" disabled>Auto-sort</button></div>
 <div class="zone" id="new"></div>
 <p class="note zonenote" id="newnote" role="status">Waiting for photos in the watched folder.</p>
@@ -35,9 +36,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const web = window.parent !== window && window.parent.StaticDemo;      // the public web demo has no server
 const get = async u => (web ? web.api(u) : (await fetch(u)).json());
 const fig = (id, f) => `<figure><img src="${web ? web.asset(`/bomedia/${id}/${f.file}`) : `/bomedia/${id}/${esc(f.file)}`}" alt=""><figcaption>${esc(f.label)}</figcaption></figure>`;
-function clear() { cur = null; seen = null; ["new", "studio", "dash", "details"].forEach(k => ($("#" + k).innerHTML = "")); $("#sort").disabled = true; $("#newnote").textContent = "Waiting for photos in the watched folder."; }
+function clear() { cur = null; seen = null; $("#bikeid").value = ""; ["new", "studio", "dash", "details"].forEach(k => ($("#" + k).innerHTML = "")); $("#sort").disabled = true; $("#newnote").textContent = "Waiting for photos in the watched folder."; }
 function pull(d) {
-  cur = d; seen = d.id; ["studio", "dash", "details"].forEach(k => ($("#" + k).innerHTML = ""));
+  cur = d; seen = d.id; $("#bikeid").value = d.bike_id || ""; ["studio", "dash", "details"].forEach(k => ($("#" + k).innerHTML = ""));
   $("#new").innerHTML = d.files.map(f => fig(d.id, f)).join("");
   $("#newnote").textContent = `${d.files.length} photos pulled from the watched folder (confirmation ${d.confirmation}). Press Auto-sort.`;
   $("#sort").disabled = false;

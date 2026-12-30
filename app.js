@@ -10,7 +10,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 /* ------------------------------------------------------------------ icons */
 const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
-  folders: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2.3h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+  folders: svg('<path fill="currentColor" d="M2.500 6.500A2 2 0 0 1 4.500 4.500h4.200a2 2 0 0 1 1.600.8l1.200 1.600h8a2 2 0 0 1 2 2V17.500a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z"/>'),
   spin: svg('<path d="M20 12c0 2.2-3.6 4-8 4s-8-1.800-8-4 3.6-4 8-4c2.5 0 4.700.6 6.200 1.500"/><path d="M18.500 5.800v3.900h-3.900"/><path d="M10 13.800 12.400 16 10 18.200"/>'),
   camera: svg('<path d="M4 8h3l1.6-2.4h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.4" r="3.6"/>'),
   send: svg('<path d="M7 18a4.5 4.5 0 0 1-.6-8.960A6 6 0 0 1 17.800 9.500 4.300 4.300 0 0 1 17 18"/><path d="M12 12v8M9 14.500l3-3 3 3"/>'),
@@ -42,7 +42,9 @@ const S = {
 };
 const PROD = () => !!(S.state && S.state.mode === "production");
 const hhmm = t => (t ? new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
-const nm = id => (/^SH\d{6}/.test(id) ? `Shoot ${id.slice(2, 4)}:${id.slice(4, 6)}` : id);
+/* A folder is called by its Bike ID. Until it has one, by the time it was opened. */
+const bikeIdOf = id => { const f = S.state && [...S.state.bikes, ...S.state.uploaded].find(x => x.id === id); return (f && f.bike_id) || ""; };
+const nm = id => bikeIdOf(id) || (/^SH\d{6}/.test(id) ? `No ID ${id.slice(2, 4)}:${id.slice(4, 6)}` : id);
 const mb = b => (b / 1e6).toFixed(b > 1e8 ? 0 : 1) + " MB";
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
 const ROLE_GROUP = r => (r.startsWith("studio_") ? "studio" : r.startsWith("damage") ? "damage" : "details");
@@ -98,6 +100,7 @@ function ask({ title, body, ok, cancel = "Cancel", input }) {
       <div class="modal-actions"><button class="btn" data-close>${esc(cancel)}</button><button class="btn primary" id="ask-ok" ${input === undefined ? "autofocus" : ""}>${esc(ok)}</button></div>`,
       { onClose: r => resolve(r ?? null) });
     $("#ask-ok").onclick = () => closeModal(input !== undefined ? $("#ask-input").value : true);
+    if (input !== undefined) $("#ask-input").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); closeModal(e.target.value); } };   // scanners end with Enter
   });
 }
 
@@ -124,10 +127,18 @@ function allFolders() {
 }
 
 /* ------------------------------------------------------------------ covers */
-const DEFAULT_COVER = `<span class="nocover"><svg viewBox="0 0 96 72" aria-hidden="true">
-  <path class="back" d="M8 14a8 8 0 0 1 8-8h19a6 6 0 0 1 4.600 2.200l3.700 4.600a6 6 0 0 0 4.700 2.200H80a8 8 0 0 1 8 8v35a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8z"/>
-  <path class="front" d="M8 27a7 7 0 0 1 7-7h66a7 7 0 0 1 7 7v31a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8z"/></svg></span>`;
-const coverHTML = (id, cover, alt = "") => (cover ? `<img src="${asset(`/cover/${id}?v=${cover.v}`)}" alt="${esc(alt)}">` : DEFAULT_COVER);
+/* Folder icons drawn in the style of the two computers the app runs on (Mac: blue, Windows: yellow), with the
+   cover photo as a print on the front. theme.js picks the style from the computer; the library panel can change it. */
+const FOLDERS = {
+  mac: { back: "M4 12Q4 6 10 6H33Q37 6 40 9L42 11Q44 13 48 13H90Q96 13 96 19V70Q96 76 90 76H10Q4 76 4 70Z",
+         front: "M4 25Q4 20 9 20H91Q96 20 96 25V70Q96 76 90 76H10Q4 76 4 70Z", edge: "M7 21.300H93", backFill: "#3b97d3" },
+  win: { back: "M3 10Q3 6 7 6H34Q37 6 39 8L45 14H93Q97 14 97 18V72Q97 76 93 76H7Q3 76 3 72Z",
+         front: "M3 26Q3 22 7 22H37Q40 22 42 20.500L44 19Q46 17.500 49 17.500H93Q97 17.500 97 21.500V72Q97 76 93 76H7Q3 76 3 72Z", edge: "M6 23.300H38Q41 23.300 43 21.800L45 20.300Q47 18.900 50 18.900H94", backFill: "#dc9a1c" },
+};
+const folderStyle = () => (document.documentElement.dataset.folders === "win" ? "win" : "mac");
+const folderArt = (photo = "") => { const k = folderStyle(), f = FOLDERS[k];
+  return `<span class="fold"><svg viewBox="0 0 100 80" aria-hidden="true" focusable="false"><path d="${f.back}" fill="${f.backFill}"/><g class="f-flap"><path d="${f.front}" fill="url(#folder-${k})"/><path class="f-edge" d="${f.edge}"/></g></svg>${photo ? `<span class="fold-photo">${photo}</span>` : ""}</span>`; };
+const coverHTML = (id, cover, alt = "") => (cover ? folderArt(`<img src="${asset(`/cover/${id}?v=${cover.v}`)}" alt="${esc(alt)}">`) : folderArt());
 
 async function pickCover(id) {
   const open = S.state.bikes.some(b => b.id === id);
@@ -205,7 +216,7 @@ async function poll() {
 function navItems() {
   return [
     { v: "home", h: "#/", t: "Folders", i: "folders" },
-    { v: "spin", h: "#/360", t: "360° view", i: "spin" },
+    { v: "spin", h: "#/360", t: "360° view", s: "360°", i: "spin" },
     { v: "camera", h: "#/camera", t: "Camera & import", s: "Camera", i: "camera" },
     ...(PROD() ? [] : [{ v: "backoffice", h: "#/backoffice", t: "Backoffice (mock)", s: "Backoffice", i: "send" }]),
     { v: "activity", h: "#/activity", t: "Activity", i: "activity" },
@@ -223,11 +234,21 @@ function nowLine() {
   if (cur && cur.photos) return ["on", `New photos go into ${nm(cur.id)}`];
   return ["", "Ready for the next bike"];
 }
+/* The left panel, as in a photo library: the filters, then every bike folder. */
+function renderLibrary() {
+  const all = allFolders(), r = S.route;
+  paint($("#library"), `<section class="lib"><h2>Library</h2>${FILTERS.map(([k, t]) => {
+      const on = r.view === "home" && S.filter === k;
+      return `<button class="libitem ${on ? "on" : ""}" data-filter="${k}" data-key="lf-${k}" aria-pressed="${on}"><span class="tx">${k === "all" ? "All folders" : t}</span><span class="n">${k === "all" ? all.length : all.filter(f => f.s.group === k).length}</span></button>`; }).join("")}</section>
+    <section class="lib"><h2>Folders</h2>${all.length ? all.map(f => `<a class="libitem ${r.view === "folder" && r.id === f.id ? "on" : ""}" href="#/f/${f.id}" data-key="lb-${f.id}" title="${esc(nm(f.id))}: ${esc(f.s.text)}">${ICON.folders}<span class="tx">${esc(nm(f.id))}</span><i class="lab ${f.s.tone}" aria-label="${esc(f.s.text)}"></i><span class="n">${f.photos}</span></a>`).join("") : '<p class="note">No folders yet.</p>'}</section>
+    <section class="lib"><h2>Folder icons</h2><div class="seg" role="group" aria-label="Folder icons">${[["mac", "Mac"], ["win", "Windows"]].map(([k, t]) => `<button data-folders="${k}" data-key="fi-${k}" class="${folderStyle() === k ? "on" : ""}" aria-pressed="${folderStyle() === k}">${t}</button>`).join("")}</div></section>`);
+}
 function renderShell() {
   const st = S.state, r = S.route;
   const on = r.view === "folder" ? "home" : r.view;
   const link = (n, short) => `<a class="navitem ${on === n.v ? "on" : ""}" href="${n.h}" data-key="nav-${n.v}" ${on === n.v ? 'aria-current="page"' : ""} title="${n.t}"><span class="ic">${ICON[n.i]}</span><span class="tx">${short ? n.s || n.t : n.t}</span></a>`;
-  paint($("#nav"), navItems().map(n => link(n)).join(""));
+  paint($("#nav"), navItems().map(n => `<a class="module ${on === n.v ? "on" : ""}" href="${n.h}" data-key="nav-${n.v}" ${on === n.v ? 'aria-current="page"' : ""} title="${n.t}">${n.s || n.t}</a>`).join(""));
+  renderLibrary();
   const tabs = navItems().filter(n => ["home", "spin", "camera", "activity"].includes(n.v));
   paint($("#tabbar"), tabs.map(n => link(n, true)).join("") + `<button class="navitem" data-more data-key="more"><span class="ic">${ICON.more}</span><span class="tx">More</span></button>`);
   const modes = st.peer
@@ -241,7 +262,7 @@ function renderShell() {
   paint($("#now"), `<span class="dot ${tone}"></span><span>${esc(text)}</span>`);
 
   const cur = st.bikes.find(b => b.id === st.active && !b.handover && b.job.kind !== "upload");
-  paint($("#capture"), PROD() && cur && cur.photos ? `<button class="btn wide" data-next data-key="next">${ICON.plus}<span>Start next bike</span></button>` : "");
+  paint($("#capture"), PROD() ? `<button class="btn wide" data-next data-key="next">${ICON.plus}<span>Start next bike</span></button>` : "");
   const c = st.camera;
   const camText = c.usb.length ? c.usb[0].name : c.mounts.length ? `Card: ${c.mounts[0].name}` : "No camera";
   paint($("#camchip"), `<span class="dot ${c.usb.length || c.mounts.length ? "on" : ""}"></span><span class="tx"><b>${esc(camText)}</b><small>Auto import ${c.auto_import ? "on" : "off"}</small></span>`);
@@ -273,12 +294,12 @@ function renderHome(main) {
   paint($("#v-chips"), FILTERS.map(([k, t]) => { const n = k === "all" ? all.length : all.filter(f => f.s.group === k).length;
     return `<button class="chip ${S.filter === k ? "on" : ""}" data-filter="${k}" data-key="f-${k}" aria-pressed="${S.filter === k}">${t}<span>${n}</span></button>`; }).join(""));
   const empty = !all.length
-    ? `<div class="empty-page">${DEFAULT_COVER}<h2>No folders yet</h2><p class="muted">${PROD() ? "The first photo from a camera, card or the hot folder opens one." : "Press Play to run a demo bike."}</p></div>`
+    ? `<div class="empty-page">${folderArt()}<h2>No folders yet</h2><p class="muted">${PROD() ? "The first photo from a camera, card or the hot folder opens one." : "Press Play to run a demo bike."}</p></div>`
     : `<div class="empty-page"><h2>Nothing matches</h2><p class="muted">Try another word, or show all folders.</p><button class="btn" data-filter="all">Show all folders</button></div>`;
   paint($("#v-grid"), rows.length ? rows.map(f => `<article class="folder">
       <a class="cover" href="#/f/${f.id}" data-key="c-${f.id}" aria-label="Open ${esc(nm(f.id))}">${coverHTML(f.id, f.cover)}</a>
       <button class="iconbtn cover-btn" data-cover="${f.id}" data-key="cb-${f.id}" aria-label="Change cover of ${esc(nm(f.id))}" title="Change cover">${ICON.image}</button>
-      <div class="f-title"><a href="#/f/${f.id}">${esc(nm(f.id))}</a>${f.id === S.state.active && f.open && PROD() ? '<span class="live">gets new photos</span>' : ""}</div>
+      <div class="f-title"><a href="#/f/${f.id}">${esc(nm(f.id))}</a>${f.id === S.state.active && f.open && PROD() ? '<span class="live">gets new photos</span>' : ""}<time>${hhmm(f.when)}</time></div>
       <div class="f-meta"><span class="badge ${f.s.tone}">${esc(f.s.text)}</span><span>${plural(f.photos, "photo")}</span></div>
       <div class="mini" aria-hidden="true">${f.s.steps.map(d => `<i class="${d ? "d" : ""}"></i>`).join("")}</div>
     </article>`).join("") : empty);
@@ -292,10 +313,12 @@ function tileHTML(p, bid, busy) {
   const src = asset(`/media/${bid}/${p.id}/${showCut ? "white" : "thumb"}/t.jpg?w=720`);
   const errs = issueOf(p, "error");
   const state = errs.length ? ["err", errs[0].title] : p.status === "review" ? ["warn", "Review"] : p.status === "accepted" ? ["ok", "Accepted"] : p.status === "ok" ? ["ok", "OK"] : ["", "Not checked"];
-  return `<button class="tile ${p.status}" data-pid="${p.id}" data-key="t-${p.id}" aria-label="${esc(p.label)}: ${esc(state[1])}. Open">
+  return `<button class="tile ${p.status} l-${state[0]}" data-pid="${p.id}" data-key="t-${p.id}" aria-label="${esc(p.label)}: ${esc(state[1])}. Open">
     <span class="frame ${showCut ? "" : "orig"}"><img src="${src}" alt="" loading="lazy" decoding="async">${busy && p.cutout_needed && !p.cutout ? '<i class="shimmer"></i>' : ""}</span>
-    <span class="cap"><span>${esc(p.label)}${p.cutout_needed ? "" : "<em>unedited</em>"}</span><span class="badge ${state[0]}">${esc(state[1])}</span></span></button>`;
+    <span class="cap">${flagHTML(state[0])}<span>${esc(p.label)}${p.cutout_needed ? "" : "<em>unedited</em>"}</span><span class="badge ${state[0]}">${esc(state[1])}</span></span></button>`;
 }
+const FLAG = { ok: '<path d="M6 21V4M6 5h11l-2.500 3.500L17 12H6"/>', warn: '<path d="M12 4 21 19H3zM12 10v4M12 16.500v.5"/>', err: '<path d="M7 7l10 10M17 7 7 17"/>' };
+const flagHTML = tone => (FLAG[tone] ? `<i class="flag ${tone}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${FLAG[tone]}</svg></i>` : "");
 const slotHTML = label => `<div class="slot"><span class="frame">${ICON.camera}</span><span class="cap"><span>${esc(label)}</span><em>waiting</em></span></div>`;
 
 function journey(b, ev, running) {
@@ -353,7 +376,7 @@ function renderFolder(main) {
 
   const done = !b.photos.some(p => p.status === "pending") && ev.counts.photos > 0;
   const checks = [
-    [!ev.missing.length, "All 10 required photos are in the folder"],
+    [!ev.missing.length, window.StaticDemo ? "All required photos are in the folder" : "All 10 required photos are in the folder"],
     [ev.counts.cutouts >= 7, "7 backgrounds cleared (6 studio and the cockpit)"],
     [done && !ev.counts.errors, "No mistakes: angle, order, duplicates, quality"],
     [done && !ev.counts.review, "Every flagged photo checked by a person"],
@@ -363,13 +386,13 @@ function renderFolder(main) {
     : "Goes to the mock Backoffice. The local folder is deleted after it confirms.";
 
   paint(main, `
+    <div class="doc"><div class="doc-main">
     <nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Folders</a>${ICON.right}<span>${esc(nm(b.id))}</span></nav>
     <div class="folder-head">
       <button class="head-cover" data-cover="${b.id}" data-key="hc" aria-label="Change cover" title="Change cover">${coverHTML(b.id, sum.cover)}<span>${ICON.image}</span></button>
-      <div class="head-text"><h1>${esc(nm(b.id))}</h1><p class="muted">${esc(status)}</p></div>
-      <div class="head-actions">${primary}<a class="btn" href="#/360/${b.id}" data-key="to360">${ICON.spin}<span>360°</span></a></div>
+      <div class="head-text"><div class="head-title"><h1>${esc(nm(b.id))}</h1>${b.handover ? "" : `<button class="btn small ${b.bike_id ? "ghost" : "primary"}" data-bike-id="${b.id}" data-key="bikeid">${b.bike_id ? "Change ID" : "Add Bike ID"}</button>`}</div><p class="muted">${esc(status)}</p></div>
+      <div class="head-actions"><a class="btn" href="#/360/${b.id}" data-key="to360">${ICON.spin}<span>360°</span></a></div>
     </div>
-    ${journey(b, ev, running)}
     ${notes}
     <div class="toolbar">
       <div class="tabs" role="tablist" aria-label="Sections of this folder">${tabs.map(([k, t]) => `<a role="tab" aria-selected="${r.tab === k}" class="${r.tab === k ? "on" : ""}" data-key="tab-${k}" href="#/f/${b.id}${k === "all" ? "" : "/" + k}">${t}<span>${counts[k]}</span></a>`).join("")}</div>
@@ -378,15 +401,18 @@ function renderFolder(main) {
     ${groups.filter(g => r.tab === "all" || r.tab === g[0]).map(([k, title, sub, tiles]) => `<section class="group">
       <header><h2>${title}</h2><p>${sub}</p></header>
       <div class="grid ${k}">${tiles.length ? tiles.join("") : `<p class="note">No damage photos in this folder.</p>`}</div></section>`).join("")}
-    <section class="gate">
-      <div><h2>Before it can be sent</h2><ul>${checks.map(c => `<li class="${c[0] ? "ok" : ""}"><span>${c[0] ? ICON.check : ""}</span>${c[1]}</li>`).join("")}</ul></div>
-      <div class="gate-side"><p>${handNote}</p>${b.handover ? `<p><b>Sent ${b.handover.files} files (${mb(b.handover.bytes)}) at ${hhmm(b.handover.when)}.</b></p>` : ""}</div>
-    </section>`);
+    </div>
+    <aside class="inspector" aria-label="About this folder">
+      ${primary ? `<div class="insp-action">${primary}</div>` : ""}
+      <section class="insp-progress"><h2>Progress</h2>${journey(b, ev, running)}</section>
+      <section class="insp-checks"><h2>Before it can be sent</h2><ul class="gate">${checks.map(c => `<li class="${c[0] ? "ok" : ""}"><span>${c[0] ? ICON.check : ""}</span>${c[1]}</li>`).join("")}</ul></section>
+      <section class="insp-delivery"><h2>Delivery</h2><p>${handNote}</p>${b.handover ? `<p><b>Sent ${b.handover.files} files (${mb(b.handover.bytes)}) at ${hhmm(b.handover.when)}.</b></p>` : ""}</section>
+    </aside></div>`);
 }
 
 function renderGone(main) {
   const r = S.route, up = S.state.uploaded.find(u => u.id === r.id);
-  if (!up) return paint(main, `<div class="empty-page">${DEFAULT_COVER}<h1>That folder is not here</h1><p class="muted">It may have been removed by a demo reset.</p><a class="btn" href="#/">Back to folders</a></div>`);
+  if (!up) return paint(main, `<div class="empty-page">${folderArt()}<h1>That folder is not here</h1><p class="muted">It may have been removed by a demo reset.</p><a class="btn" href="#/">Back to folders</a></div>`);
   const files = S.bo && S.bo.id === up.id ? S.bo.files : [];
   paint(main, `<nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Folders</a>${ICON.right}<span>${esc(nm(up.id))}</span></nav>
     <div class="folder-head"><button class="head-cover" data-cover="${up.id}" data-key="hc" aria-label="Change cover">${coverHTML(up.id, up.cover)}<span>${ICON.image}</span></button>
@@ -405,7 +431,7 @@ function render360(main) {
   const picker = open.length > 1 ? `<label class="field inline">Folder<select class="input" id="spin-pick">${open.map(x => `<option value="${x.id}" ${b && x.id === b.id ? "selected" : ""}>${esc(nm(x.id))}</option>`).join("")}</select></label>` : "";
   const head = `<div class="page-head"><div><h1>360° view</h1><p class="muted">${b ? esc(nm(b.id)) : "Six fixed cameras"}</p></div>${picker}</div>`;
   const fr = b ? frames360(b) : [];
-  if (!b || !fr.some(f => f.p)) return paint(main, head + `<div class="empty-page">${DEFAULT_COVER}<h2>No studio photos yet</h2><p class="muted">Cameras at ${CAM_ANGLES.join("°, ")}°.</p></div>`);
+  if (!b || !fr.some(f => f.p)) return paint(main, head + `<div class="empty-page">${folderArt()}<h2>No studio photos yet</h2><p class="muted">Cameras at ${CAM_ANGLES.join("°, ")}°.</p></div>`);
   if (!fr[v.idx] || !fr[v.idx].p) v.idx = fr.findIndex(f => f.p);
   const changed = paint(main, head + `<div class="spin">
       <div class="spin-view" id="vcanvas" role="img" aria-label="Bike seen from six angles">${fr.map((f, i) => (f.p ? `<img data-f="${i}" src="${frameSrc(b, f.p, 1400)}" alt="" draggable="false">` : "")).join("")}<div class="deg" id="v360deg"></div></div>
@@ -549,7 +575,7 @@ function refreshViewer() { if (!S.viewer) return; if (!S.bike || S.bike.id !== S
 function qrow(status, title, detail, val) { return `<div class="qrow"><span class="mk ${status}">${{ ok: "✓", review: "!", error: "✕", info: "i", na: "–" }[status]}</span><div><b>${title}</b><small>${detail}</small></div><div class="val">${val}</div></div>`; }
 function qualityRows(p) {
   const q = p.quality, m = q && q.metrics, th = q && q.thresholds;
-  if (window.StaticDemo) return qrow("info", "Drawing", "Quality checks run in the installed app, not on drawings.", "");
+  if (window.StaticDemo) return qrow("info", "Web demo", "Quality checks run in the installed app, not here.", "");
   if (!q) return qrow("na", "Not checked yet", 'Use "Clean backgrounds" on the folder.', "");
   const f = code => p.issues.find(i => i.code === code);
   const row = (code, title, okText, val) => { const i = f(code); return qrow(i ? i.severity : "ok", title, i ? esc(i.detail) : okText, val); };
@@ -590,7 +616,7 @@ function updatePanel() {
     if (others.length) acts.push(`<div class="swap"><select class="input" id="swap-with" aria-label="Swap with">${others.map(o => `<option value="${o.id}">${esc(o.label)}</option>`).join("")}</select><button class="btn" data-act="swap" data-key="swap">Swap slots</button></div>`);
   }
   acts.push(p.manual_flag ? `<button class="btn ghost wide" data-act="unflag" data-key="unflag">Remove my flag</button>` : `<button class="btn ghost wide" data-act="flag" data-key="flag">Flag as wrong</button>`);
-  const changed = paint($("#v-panel"), `<h2>${esc(p.label)}</h2><p class="muted small">${window.StaticDemo ? "Drawing, not a photo" : `${esc(p.name)}<br>${p.width}×${p.height}, ${mb(p.bytes)}`}</p><span class="badge ${badge[0]}">${badge[1]}</span>
+  const changed = paint($("#v-panel"), `<h2>${esc(p.label)}</h2><p class="muted small">${window.StaticDemo ? (window.DEMO_PHOTOS ? "Real test photo" : "Drawing, not a photo") : `${esc(p.name)}<br>${p.width}×${p.height}, ${mb(p.bytes)}`}</p><span class="badge ${badge[0]}">${badge[1]}</span>
     <div class="vactions">${acts.join("")}</div>
     ${cards.length ? `<h3>Attention</h3>${cards.map(i => `<div class="issue ${i.severity}"><b>${esc(i.title)}</b><span>${esc(i.detail)}</span></div>`).join("")}` : ""}
     <h3>Quality checks</h3><div class="q">${qualityRows(p)}</div>
@@ -695,7 +721,9 @@ async function startNextBike() {
       "Check that this bike's memory card photos are in first. The unfinished folder stays in the list."].filter(Boolean);
     if (!(await ask({ title: "Start the next bike?", body: lines.join("<br><br>"), ok: "Start next bike" }))) return;
   }
-  const r = await api("/api/bike", {});
+  const id = await ask({ title: "Scan or type the Bike ID", body: "It names the folder. A barcode scanner types it and presses Enter. Leave it empty to add it later.", ok: "Start", input: "" });
+  if (id === null) return;
+  const r = await api("/api/bike", id.trim() ? { bike_id: id } : {});
   await poll();
   go(`#/f/${r.id}`);
 }
@@ -710,8 +738,16 @@ document.addEventListener("click", guard(async e => {
   if ((el = t.closest("[data-upload-cover]"))) { const f = $("#cover-file"); f.dataset.bid = el.dataset.uploadCover; return f.click(); }
   if (t.closest("[data-more]")) return openModal(`<h2 id="modal-title">More</h2><div class="morelist">${navItems().filter(n => ["backoffice", "database"].includes(n.v)).map(n => `<a class="btn wide" href="${n.h}">${ICON[n.i]}<span>${n.t}</span></a>`).join("")}</div>`);
   if ((el = t.closest("[data-cover]"))) return pickCover(el.dataset.cover);
-  if ((el = t.closest("[data-filter]"))) { S.filter = el.dataset.filter; if (S.filter === "all") { S.query = ""; const q = $("#q"); if (q) q.value = ""; } return render(); }
+  if ((el = t.closest("[data-filter]"))) { S.filter = el.dataset.filter; if (S.route.view !== "home") location.hash = "#/"; if (S.filter === "all") { S.query = ""; const q = $("#q"); if (q) q.value = ""; } return render(); }
+  if ((el = t.closest("button[data-folders]"))) { window.setFolderStyle(el.dataset.folders); return render(); }
   if (t.closest("[data-next]")) return startNextBike();
+  if ((el = t.closest("[data-bike-id]"))) {
+    const id = el.dataset.bikeId;
+    const value = await ask({ title: "Bike ID", body: "Scan it or type it. It names the folder.", ok: "Save", input: bikeIdOf(id) });
+    if (value === null) return;
+    await api(`/api/bike/${id}/bike-id`, { bike_id: value });
+    return poll();
+  }
   if ((el = t.closest("[data-add-to]"))) { await api("/api/activate", { id: el.dataset.addTo }); toast("New photos now go into this folder"); return poll(); }
   if ((el = t.closest("[data-pid]"))) return openViewer(el.dataset.pid);
   if ((el = t.closest("[data-open]"))) return openViewer(el.dataset.open);

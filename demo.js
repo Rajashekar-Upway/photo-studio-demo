@@ -3,7 +3,7 @@
    refuses every simulated control in the live app. Uses the helpers of app.js. */
 
 const Player = (() => {
-  const P = { i: 0, status: "idle", bid: null, note: "", token: 0, once: false, options: false, running: false };
+  const P = { i: 0, status: "idle", bid: null, note: "", token: 0, once: false, options: false, running: false, picked: false };
   const nap = ms => new Promise(r => setTimeout(r, ms));
   class Stop extends Error {}       // the player was reset or restarted
   class Blocked extends Error {}    // something needs a person before the show can go on
@@ -31,8 +31,87 @@ const Player = (() => {
     await until(token, async () => { const x = await detail(); if (x.job.state === "error") throw new Blocked(x.job.error); return settled(x) && x.evaluation.counts.cutouts >= 7 && x.photos.every(p => p.status !== "pending"); }, "Cleaning", 600);
   }
 
+  /* The background removal made visible: each picture as shot, then a line sweeps across and leaves the cutout. */
+  const SHOWN = ["studio_090", "studio_045", "studio_270"];
+  async function removal(token) {
+    const d = await detail();
+    const list = SHOWN.map(role => d.photos.find(p => p.role === role && p.cutout)).filter(Boolean);
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const el = document.createElement("div");
+    el.className = "wipe"; el.setAttribute("role", "img");
+    document.body.appendChild(el);
+    try {
+      for (const [n, p] of list.entries()) {
+        const src = kind => asset(`/media/${P.bid}/${p.id}/${kind}/t.jpg?w=1400`);
+        el.setAttribute("aria-label", `${p.label}: background removed`);
+        el.innerHTML = `<div class="wipe-card"><p><b>${esc(p.label)}</b><span>Removing the background, ${n + 1} of ${list.length}</span></p>
+          <div class="wipe-frame"><img src="${src("thumb")}" alt=""><img class="after" src="${src("white")}" alt=""><i></i><em class="was">Original</em><em class="now">Cleaned</em></div></div>`;
+        await Promise.all([...el.querySelectorAll("img")].map(i => i.decode().catch(() => {})));
+        const after = el.querySelector(".after"), line = el.querySelector("i");
+        const at = x => { after.style.clipPath = `inset(0 0 0 ${x}%)`; line.style.left = x + "%"; };   // cleaned from x to the right
+        at(100);
+        await beat(token, 900);
+        if (!still) for (let x = 100; x >= 0; x -= 2) { at(x); await beat(token, 30); if (token !== P.token) throw new Stop(); }
+        at(0); line.hidden = true;
+        await beat(token, 1100);
+      }
+    } finally { el.remove(); }
+  }
+
+  /* A wrong photo, shown large with the check's own words. `list` holds [{photo, title, detail}]. */
+  const picture = (p, kind, w = 1400) => asset(`/media/${P.bid}/${p.id}/${kind}/t.jpg?w=${w}`);
+  async function panel(token, head, note, tiles, why, tone, ms) {
+    const el = document.createElement("div");
+    el.className = "wipe"; el.setAttribute("role", "status");
+    el.innerHTML = `<div class="wipe-card"><p><b>${esc(head)}</b><span>${esc(note)}</span></p>
+      <div class="shots ${tone} ${tiles.length > 1 ? "many" : ""}">${tiles.map(t => `<figure><img src="${t.src}" alt=""><figcaption>${esc(t.label)}</figcaption></figure>`).join("")}</div>
+      <div class="why ${tone}">${why.map(([a, b]) => `<p><b>${esc(a)}</b> ${esc(b)}</p>`).join("")}</div></div>`;
+    document.body.appendChild(el);
+    try { await beat(token, ms); } finally { el.remove(); }
+  }
+  const caught = d => d.photos.filter(p => p.status === "error" || (p.status === "review" && p.issues.some(i => i.code === "soft_focus")));
+  const FAULT_NAMES = { blurry: "One camera is out of focus", wrong_angle: "Two cameras are swapped", wrong_bike: "One photo is from another bike", duplicate: "One photo is in two slots" };
+  async function catchMistakes(token) {
+    let d = await detail();
+    const bad = caught(d), fault = S.demo.mistake;
+    const web = window.DEMO_PHOTOS;
+    if (!bad.length) {
+      if (FAULT_NAMES[fault]) await panel(token, "Not caught", "A person has to spot this one",
+        d.photos.filter(p => p.kind === "studio").map(p => ({ src: picture(p, "white", 500), label: p.label })),
+        [[FAULT_NAMES[fault] + ".", "The app's checks did not flag it on this bike."]], "warn", 4500);
+      return;
+    }
+    const zoom = web && fault === "blurry" && web.faults[d.sample].blurry.zoom;     // blur only shows close up
+    const tiles = zoom ? [{ src: zoom.bad, label: "This shot, close up" }, { src: zoom.good, label: "A sharp shot, close up" }]
+      : bad.map(p => ({ src: picture(p, "thumb"), label: p.label }));
+    const reasons = new Map();
+    bad.forEach(p => p.issues.filter(i => i.severity !== "info").forEach(i => reasons.has(i.title) || reasons.set(i.title, `${p.label}: ${i.detail}`)));
+    await panel(token, `Mistake caught on ${bad.length === 1 ? bad[0].label : bad.length + " photos"}`, "The bike cannot be sent like this",
+      tiles, [...reasons].slice(0, 3), "bad", 6000);
+    const again = bad.filter(p => p.kind === "studio");
+    for (const p of again) { await hold(token); await api(`/api/bike/${P.bid}/photo/${p.id}/reshoot`, {}).catch(() => {}); }   // one re-shoot may replace two
+    const old = new Set(again.map(p => p.id));
+    await until(token, async () => { const x = await detail(); return x.photos.filter(p => p.kind === "studio").length === 6 && !x.photos.some(p => old.has(p.id)); }, "The re-shoot", 90);
+    await clean(token); await poll();
+    d = await detail();
+    if (!caught(d).length) await panel(token, "Re-shot and checked again", "No mistake found",
+      d.photos.filter(p => again.some(q => q.role === p.role)).map(p => ({ src: picture(p, "white"), label: p.label })),
+      [["Fixed.", "The new photos pass, so the run carries on."]], "ok", 3000);
+  }
+
+  /* In the web demo each run takes the next test bike and the next fault, so every Play shows something new.
+     Every pair here is one the app's checks do catch; pick "No mistake" or any other pair in the settings. */
+  const RUNS = [[0, "blurry"], [1, "wrong_angle"], [2, "wrong_bike"], [3, "duplicate"], [4, "duplicate"], [5, "wrong_angle"], [6, "wrong_bike"]];
+  let run = 0;
+  function nextRun() {
+    if (!window.DEMO_PHOTOS || P.picked) return;
+    const [bike, fault] = RUNS[run++ % RUNS.length];
+    S.demo.sample = S.state.samples[bike].id; S.demo.mistake = fault;
+  }
+
   const STEPS = [
     { label: "New bike", say: "Opening a folder", async run(t) {
+      nextRun();
       P.bid = (await api("/api/bike", {})).id;
       await poll(); go(`#/f/${P.bid}`); await beat(t, 900);
     } },
@@ -48,10 +127,11 @@ const Player = (() => {
       await poll(); await beat(t, 900);
     } },
     { label: "Clean", say: "Clearing backgrounds", async run(t) {
-      await clean(t); await poll(); await beat(t, 900);
+      await clean(t); await poll(); await removal(t); await beat(t, 300);
     } },
-    { label: "Review", say: "Accepting flagged photos (demo only)", async run(t) {
+    { label: "Review", say: "Checking for mistakes", async run(t) {
       await clean(t);                // a re-shot photo needs cleaning first
+      await catchMistakes(t);
       let d = await detail();
       const bad = d.photos.filter(p => p.status === "error");
       if (bad.length) { go(`#/f/${P.bid}`); throw new Blocked(`The studio caught a mistake on ${bad.map(p => p.label).join(", ")}. Open it and fix it, then press Play.`); }
@@ -104,6 +184,8 @@ const Player = (() => {
     }
   }
 
+  document.addEventListener("change", e => { if (e.target.id === "sample" || e.target.id === "mistake") P.picked = true; });   // chosen by hand: stop rotating
+
   function play() {
     if (!S.state || S.state.mode !== "demo") return;
     if (P.status === "playing") { P.status = "paused"; P.once = false; return render(); }
@@ -117,7 +199,7 @@ const Player = (() => {
     P.status = "playing"; P.once = true; P.note = "";
     render(); loop();
   }
-  function reset() { P.token++; Object.assign(P, { i: 0, status: "idle", bid: null, note: "", once: false, options: false }); render(); }
+  function reset() { P.token++; Object.assign(P, { i: 0, status: "idle", bid: null, note: "", once: false, options: false, picked: false }); render(); }
 
   function render() {
     const el = $("#player"), demo = S.state && S.state.mode === "demo";
